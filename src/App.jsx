@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { collection, addDoc, onSnapshot, query, orderBy } from 'firebase/firestore';
+import { db } from './firebaseConfig.js';
 import DEFAULT_QUESTIONS from './data/defaultQuestions.js';
 import Register from './pages/Register.jsx';
 import Exam from './pages/Exam.jsx';
@@ -107,7 +109,7 @@ export default function App() {
   const editorRef = useRef(null);
   const timerRef = useRef(null);
 
-  // Load persisted data
+  // Load questions from localStorage
   useEffect(() => {
     const savedQ = localStorage.getItem('cq_questions');
     if (savedQ) {
@@ -115,10 +117,18 @@ export default function App() {
     } else {
       setQuestions(DEFAULT_QUESTIONS);
     }
-    const subs = localStorage.getItem('cq_submissions');
-    if (subs) {
-      try { setSubmissions(JSON.parse(subs)); } catch { /* ignore */ }
-    }
+  }, []);
+
+  // Real-time submissions listener from Firestore (shared across all devices)
+  useEffect(() => {
+    const q = query(collection(db, 'submissions'), orderBy('timestamp', 'desc'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      const subs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+      setSubmissions(subs);
+    }, (error) => {
+      console.error('Firestore error:', error);
+    });
+    return () => unsubscribe();
   }, []);
 
   // Timer
@@ -266,15 +276,14 @@ export default function App() {
       autoSubmitted: isAutoSubmit,
       timestamp: new Date().toISOString()
     };
-    const updated = [sub, ...submissions];
-    setSubmissions(updated);
-    localStorage.setItem('cq_submissions', JSON.stringify(updated));
+    // Save to Firestore (shared database - visible on all devices)
+    addDoc(collection(db, 'submissions'), sub).catch(err => console.error('Failed to save submission:', err));
     localStorage.setItem(`cq_attempted_${formData.registerNo}`, '1');
     setIsTestRunning(false);
     setIsCompiling(false);
     setLastSubmitStatus(status);
     setView('result');
-  }, [currentQuestion, formData, timer, submissions]);
+  }, [currentQuestion, formData, timer]);
 
   const doSubmit = useCallback(async (isAutoSubmit = false) => {
     if (!currentQuestion) return;

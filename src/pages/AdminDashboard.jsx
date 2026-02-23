@@ -1,4 +1,6 @@
 import React, { useState, useMemo } from 'react';
+import { doc, deleteDoc, writeBatch, collection, getDocs } from 'firebase/firestore';
+import { db } from '../firebaseConfig.js';
 import SubmissionTable from '../components/SubmissionTable.jsx';
 import StudentDetailModal from '../components/StudentDetailModal.jsx';
 import ThemeToggle from '../components/ThemeToggle.jsx';
@@ -71,17 +73,29 @@ export default function AdminDashboard({ questions, setQuestions, submissions, s
     localStorage.setItem('cq_questions', JSON.stringify(updated));
   };
 
-  const deleteSubmission = (id) => {
+  const deleteSubmission = async (id) => {
     if (!confirm('Delete this submission?')) return;
-    const updated = submissions.filter(s => s.id !== id);
-    setSubmissions(updated);
-    localStorage.setItem('cq_submissions', JSON.stringify(updated));
+    try {
+      await deleteDoc(doc(db, 'submissions', id));
+      // State will auto-update via onSnapshot listener in App.jsx
+    } catch (err) {
+      console.error('Failed to delete submission:', err);
+      alert('Failed to delete submission.');
+    }
   };
 
-  const clearAllSubmissions = () => {
+  const clearAllSubmissions = async () => {
     if (!confirm('Delete ALL submissions? This cannot be undone.')) return;
-    setSubmissions([]);
-    localStorage.setItem('cq_submissions', JSON.stringify([]));
+    try {
+      const snapshot = await getDocs(collection(db, 'submissions'));
+      const batch = writeBatch(db);
+      snapshot.docs.forEach(d => batch.delete(d.ref));
+      await batch.commit();
+      // State will auto-update via onSnapshot listener in App.jsx
+    } catch (err) {
+      console.error('Failed to clear submissions:', err);
+      alert('Failed to clear submissions.');
+    }
   };
 
   const formatTime = (s) => `${Math.floor(s/60)}:${(s%60).toString().padStart(2,'0')}`;
